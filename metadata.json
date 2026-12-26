@@ -1,0 +1,10 @@
+{
+  "name": "PowerDev Music & Entertainment Hub",
+  "description": "South Africa's AI creative, music, media, and entertainment ecosystem for independent artists, producers, filmmakers, and fans.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,360 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'bopapebriton5@gmail.com'
+      );
+    }
+
+    function isValidTags(tags) {
+      return tags is list && tags.size() <= 6 && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 32));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'handle', 'city', 'creatorRole', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'handle', 'city', 'creatorRole', 'bio', 'isPublic', 'verified', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40 && data.handle.matches('^[a-zA-Z0-9_.\\-]+$')
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.creatorRole in ['Artist', 'Music Producer', 'Songwriter', 'Video Director', 'Graphic Designer', 'Record Label', 'Event Organiser', 'Fan']
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && data.isPublic is bool
+        && (!('verified' in data) || data.verified == false || isAdmin())
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data) {
+      return data.keys().hasAll(['userId', 'email', 'membershipTier', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'membershipTier', 'samroMemberId', 'capassoMemberId', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.membershipTier in ['free', 'creator_pro', 'studio_label']
+        && (!('samroMemberId' in data) || (data.samroMemberId is string && data.samroMemberId.size() <= 40))
+        && (!('capassoMemberId' in data) || (data.capassoMemberId is string && data.capassoMemberId.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrack(data) {
+      return data.keys().hasAll(['authorId', 'artistName', 'title', 'genre', 'city', 'bpm', 'visibility', 'likesCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'artistName', 'title', 'genre', 'city', 'bpm', 'musicalKey', 'lyrics', 'visibility', 'likesCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.genre is string && data.genre.size() >= 2 && data.genre.size() <= 50
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.bpm is number && data.bpm >= 40 && data.bpm <= 220
+        && (!('musicalKey' in data) || (data.musicalKey is string && data.musicalKey.size() <= 20))
+        && (!('lyrics' in data) || (data.lyrics is string && data.lyrics.size() <= 4000))
+        && data.visibility in ['public', 'private']
+        && data.likesCount is number && data.likesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyUpdate(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorCity', 'postType', 'caption', 'visibility', 'likesCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorCity', 'postType', 'caption', 'setupSummary', 'mediaUrl', 'tags', 'visibility', 'likesCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorCity is string && data.authorCity.size() >= 2 && data.authorCity.size() <= 60
+        && data.postType in ['setup_photo', 'short_video', 'lifestyle_note']
+        && data.caption is string && data.caption.size() >= 4 && data.caption.size() <= 800
+        && (!('setupSummary' in data) || (data.setupSummary is string && data.setupSummary.size() <= 240))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500))
+        && (!('tags' in data) || isValidTags(data.tags))
+        && data.visibility in ['public', 'private']
+        && data.likesCount is number && data.likesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreatorTool(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'name', 'category', 'trackTitle', 'description', 'resourceUrl', 'visibility', 'savesCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'name', 'category', 'trackTitle', 'description', 'resourceUrl', 'priceLabel', 'tags', 'visibility', 'savesCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.category in ['plugin', 'instrument', 'daw', 'hardware', 'sample_pack', 'software']
+        && data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 120
+        && data.description is string && data.description.size() >= 4 && data.description.size() <= 500
+        && data.resourceUrl is string && data.resourceUrl.size() >= 8 && data.resourceUrl.size() <= 400 && data.resourceUrl.matches('^https://.*$')
+        && (!('priceLabel' in data) || (data.priceLabel is string && data.priceLabel.size() <= 40))
+        && (!('tags' in data) || isValidTags(data.tags))
+        && data.visibility in ['public', 'private']
+        && data.savesCount is number && data.savesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidToolQuestion(data) {
+      return data.keys().hasAll(['toolId', 'authorId', 'authorName', 'question', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['toolId', 'authorId', 'authorName', 'question', 'answer', 'answeredByName', 'visibility', 'createdAt', 'updatedAt'])
+        && isValidId(data.toolId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.question is string && data.question.size() >= 4 && data.question.size() <= 500
+        && (!('answer' in data) || (data.answer is string && data.answer.size() <= 800))
+        && (!('answeredByName' in data) || (data.answeredByName is string && data.answeredByName.size() <= 80))
+        && data.visibility in ['public', 'private']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDistributionRelease(data) {
+      return data.keys().hasAll(['authorId', 'title', 'releaseType', 'isrc', 'masterOwner', 'proAffiliation', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'title', 'releaseType', 'isrc', 'upc', 'masterOwner', 'publisher', 'proAffiliation', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.releaseType in ['Single', 'EP', 'Album']
+        && data.isrc is string && data.isrc.size() >= 12 && data.isrc.size() <= 18 && data.isrc.matches('^[A-Z]{2}-[A-Z0-9]{3}-[0-9]{2}-[0-9]{5}$')
+        && (!('upc' in data) || (data.upc is string && data.upc.size() <= 20))
+        && data.masterOwner is string && data.masterOwner.size() >= 2 && data.masterOwner.size() <= 100
+        && (!('publisher' in data) || (data.publisher is string && data.publisher.size() <= 100))
+        && data.proAffiliation in ['SAMRO', 'CAPASSO', 'SAMPRA', 'Independent']
+        && data.status in ['draft', 'submitted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollaboration(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'title', 'neededRole', 'city', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'neededRole', 'city', 'splitOffer', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 120
+        && data.neededRole is string && data.neededRole.size() >= 2 && data.neededRole.size() <= 60
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && (!('splitOffer' in data) || (data.splitOffer is string && data.splitOffer.size() <= 60))
+        && data.status in ['open', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (resource.data.isPublic == true || isOwner(userId) || isAdmin());
+      allow list: if resource.data.isPublic == true || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerifiedUser() && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'city', 'creatorRole', 'bio', 'isPublic', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedUser()
+          && isValidPrivateAccount(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isVerifiedUser() && isValidPrivateAccount(incoming()) && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().userId == existing().userId
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'samroMemberId', 'capassoMemberId', 'updatedAt'])
+          )
+        );
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /tracks/{trackId} {
+      allow get: if isValidId(trackId) && (resource.data.visibility == 'public' || isOwner(resource.data.authorId) || isAdmin());
+      allow list: if resource.data.visibility == 'public' || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(trackId) && isVerifiedUser()
+        && isValidTrack(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(trackId) && isVerifiedUser() && isValidTrack(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().authorId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'genre', 'city', 'bpm', 'musicalKey', 'lyrics', 'visibility', 'updatedAt'])) ||
+          (incoming().likesCount == existing().likesCount + 1 && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']))
+        );
+      allow delete: if isValidId(trackId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    match /dailyUpdates/{postId} {
+      allow get: if isValidId(postId) && (resource.data.visibility == 'public' || isOwner(resource.data.authorId) || isAdmin());
+      allow list: if resource.data.visibility == 'public' || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(postId) && isVerifiedUser()
+        && isValidDailyUpdate(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isVerifiedUser() && isValidDailyUpdate(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().authorId) && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'setupSummary', 'mediaUrl', 'tags', 'visibility', 'updatedAt'])) ||
+          (incoming().likesCount == existing().likesCount + 1 && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']))
+        );
+      allow delete: if isValidId(postId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    match /creatorTools/{toolId} {
+      allow get: if isValidId(toolId) && (resource.data.visibility == 'public' || isOwner(resource.data.authorId) || isAdmin());
+      allow list: if resource.data.visibility == 'public' || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(toolId) && isVerifiedUser()
+        && isValidCreatorTool(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().savesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(toolId) && isVerifiedUser() && isValidCreatorTool(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().authorId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'trackTitle', 'description', 'resourceUrl', 'priceLabel', 'tags', 'visibility', 'updatedAt'])) ||
+          (incoming().savesCount == existing().savesCount + 1 && incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'updatedAt']))
+        );
+      allow delete: if isValidId(toolId) && (isOwner(existing().authorId) || isAdmin());
+
+      match /questions/{questionId} {
+        allow get: if isValidId(toolId) && isValidId(questionId)
+          && (resource.data.visibility == 'public' || isOwner(resource.data.authorId) || isAdmin());
+        allow list: if isValidId(toolId)
+          && (resource.data.visibility == 'public' || (isSignedIn() && resource.data.authorId == request.auth.uid));
+        allow create: if isValidId(toolId) && isValidId(questionId) && isVerifiedUser()
+          && isValidToolQuestion(incoming())
+          && incoming().toolId == toolId
+          && incoming().authorId == request.auth.uid
+          && incoming().visibility == 'public'
+          && !('answer' in incoming())
+          && !('answeredByName' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/creatorTools/$(toolId))
+          && get(/databases/$(database)/documents/creatorTools/$(toolId)).data.visibility == 'public';
+        allow update: if isValidId(toolId) && isValidId(questionId) && isVerifiedUser()
+          && isValidToolQuestion(incoming())
+          && incoming().toolId == existing().toolId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(existing().authorId) && incoming().diff(existing()).affectedKeys().hasOnly(['question', 'updatedAt'])) ||
+            (
+              'answer' in incoming()
+              && 'answeredByName' in incoming()
+              && incoming().answer is string && incoming().answer.size() >= 2
+              && incoming().answeredByName is string && incoming().answeredByName.size() >= 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'answeredByName', 'updatedAt'])
+              && (!('answer' in existing()) || isOwner(get(/databases/$(database)/documents/creatorTools/$(toolId)).data.authorId))
+            )
+          );
+        allow delete: if isValidId(toolId) && isValidId(questionId) && (isOwner(existing().authorId) || isAdmin());
+      }
+    }
+
+    match /releases/{releaseId} {
+      allow get: if isValidId(releaseId) && (isOwner(resource.data.authorId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin());
+      allow create: if isValidId(releaseId) && isVerifiedUser()
+        && isValidDistributionRelease(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(releaseId) && isVerifiedUser() && isValidDistributionRelease(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing().authorId)
+            && existing().status != 'submitted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'releaseType', 'isrc', 'upc', 'masterOwner', 'publisher', 'proAffiliation', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(releaseId) && ((isOwner(existing().authorId) && existing().status != 'submitted') || isAdmin());
+    }
+
+    match /collaborations/{collabId} {
+      allow get: if isValidId(collabId) && (resource.data.status == 'open' || isOwner(resource.data.authorId) || isAdmin());
+      allow list: if resource.data.status == 'open' || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(collabId) && isVerifiedUser()
+        && isValidCollaboration(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(collabId) && isVerifiedUser() && isValidCollaboration(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing().authorId)
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'neededRole', 'city', 'splitOffer', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(collabId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    match /test/{docId} {
+      allow read: if false;
+      allow write: if false;
+    }
+  }
+}
