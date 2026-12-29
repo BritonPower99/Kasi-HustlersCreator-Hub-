@@ -151,6 +151,7 @@ export const DEPARTMENT_LABELS: Record<string, string> = {
   academy: 'Learning Academy',
   events: 'Events & Bookings',
   marketplace: 'Marketplace',
+  workspace: 'Google Workspace',
   news: 'Entertainment News',
   dashboard: 'Creator Dashboard',
 };

@@ -190,6 +190,70 @@ class StudioAudioEngine {
     }
   }
 
+  public auditionChord(midiNotes: number[]) {
+    try {
+      const ctx = this.ensureContext();
+      const now = ctx.currentTime;
+      midiNotes.forEach((note, idx) => {
+        const freq = 440 * Math.pow(2, (note - 69) / 12);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.02);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.02);
+        gain.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.075, now + idx * 0.02 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + idx * 0.02);
+        osc.stop(now + 0.88);
+      });
+    } catch {
+      // Ignore audio errors prior to user gesture
+    }
+  }
+
+  public auditionDrumHit(midiNote: number) {
+    try {
+      const ctx = this.ensureContext();
+      const now = ctx.currentTime;
+      if (midiNote === 36) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(125, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      } else if (midiNote === 38 || midiNote === 39) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(midiNote === 39 ? 310 : 190, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.08);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.13);
+      } else {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(midiNote === 70 ? 2800 : 4200, now);
+        gain.gain.setValueAtTime(0.035, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (midiNote === 46 ? 0.16 : 0.05));
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + (midiNote === 46 ? 0.17 : 0.06));
+      }
+    } catch {
+      // Ignore audio errors prior to user gesture
+    }
+  }
+
   public stop() {
     this.isPlaying = false;
     if (this.timer !== null) {

@@ -49,6 +49,7 @@ export type DepartmentId =
   | 'academy'
   | 'events'
   | 'marketplace'
+  | 'workspace'
   | 'news'
   | 'dashboard';
 

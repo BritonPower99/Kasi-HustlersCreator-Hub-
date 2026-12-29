@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Mic, Music, Play, Sliders, Square, Upload, Wand2 } from 'lucide-react';
+import { Download, FileMusic, Mic, Music, Play, Sliders, Square, Upload, Wand2 } from 'lucide-react';
 import { studioAudio, type MixerChannelState } from '../utils/audioSynth';
 import type { CatalogTrack } from '../data/seedCatalog';
+import { MidiPatternExporter } from './MidiPatternExporter';
+import {
+  buildMidiFile,
+  CHORD_PROGRESSIONS,
+  getDrumPresetForGenre,
+  triggerMidiDownload,
+  type DrumLane,
+} from '../utils/midiExport';
 
 const GENRES = [
   'Amapiano',
@@ -32,14 +40,6 @@ const INITIAL_CHANNELS: MixerChannelState[] = [
   { id: 'effects', label: 'Effects', volume: 65, muted: false, solo: false },
   { id: 'mastering', label: 'Mastering', volume: 92, muted: false, solo: false },
 ];
-
-const CHORD_PROGRESSIONS: Record<string, string[]> = {
-  'F Minor': ['Fm9', 'DbMaj7', 'Bbm7', 'C7alt'],
-  'A Minor': ['Am9', 'FMaj7', 'Dm9', 'E7sus4'],
-  'C Minor': ['Cm9', 'AbMaj7', 'Fm7', 'G7b9'],
-  'G Minor': ['Gm9', 'EbMaj7', 'Cm9', 'D7'],
-  'Eb Major': ['EbMaj9', 'Cm9', 'AbMaj7', 'Bb13'],
-};
 
 interface MusicStudioSectionProps {
   onSaveGeneratedTrack: (track: Omit<CatalogTrack, 'id' | 'plays' | 'likes' | 'usedGearCount'>) => void;
@@ -77,6 +77,18 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
   const [micRecording, setMicRecording] = useState(false);
   const [recordedTakeUrl, setRecordedTakeUrl] = useState('');
   const [mediaRecorderRef, setMediaRecorderRef] = useState<MediaRecorder | null>(null);
+  const [customChords, setCustomChords] = useState<string[]>(() => [...CHORD_PROGRESSIONS['F Minor']]);
+  const [drumLanes, setDrumLanes] = useState<DrumLane[]>(() => getDrumPresetForGenre('Amapiano'));
+
+  const handleGenreChange = (nextGenre: string) => {
+    setGenre(nextGenre);
+    setDrumLanes(getDrumPresetForGenre(nextGenre));
+  };
+
+  const handleMusicalKeyChange = (nextKey: string) => {
+    setMusicalKey(nextKey);
+    setCustomChords([...(CHORD_PROGRESSIONS[nextKey] ?? ['Fm9', 'DbMaj7', 'Bbm7', 'C7alt'])]);
+  };
 
   useEffect(() => {
     studioAudio.setChannels(channels);
@@ -222,7 +234,8 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
       genre,
       bpm,
       musicalKey,
-      chords: CHORD_PROGRESSIONS[musicalKey] ?? ['Fm9', 'DbMaj7', 'Bbm7', 'C7'],
+      chords: customChords,
+      drumLanes,
       channels,
       prompt,
       lyrics: generatedLyrics || lyricsDraft,
@@ -237,32 +250,61 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
     URL.revokeObjectURL(url);
   };
 
-  const chords = CHORD_PROGRESSIONS[musicalKey] ?? ['Fm9', 'DbMaj7', 'Bbm7', 'C7'];
+  const handleQuickExportChordsMidi = () => {
+    const summary = buildMidiFile({
+      scope: 'chords',
+      genre,
+      musicalKey,
+      bpm,
+      bars: 4,
+      chords: customChords,
+      voicing: 'closed',
+      drumLanes,
+      swingPercent: 0,
+      humanize: true,
+    });
+    triggerMidiDownload(summary);
+  };
+
+  const chords = customChords;
 
   return (
     <div className="space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1E222D] pb-6">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-[#F2B705]">
-            Lyria 4 Song Engine <span aria-hidden="true">·</span> 7-Track Console <span aria-hidden="true">·</span> WAV &amp; MP3 Export
+            Lyria 4 Song Engine <span aria-hidden="true">·</span> 7-Track Console <span aria-hidden="true">·</span> WAV, MP3 &amp; MIDI Export
           </p>
           <h1 className="font-display text-3xl font-bold text-[#F4F3EE]">
             AI Music Production Studio
           </h1>
           <p className="text-sm text-[#9CA3AF] max-w-2xl">
             Generate full-length songs from text, lyrics, or instrumental audio references, edit
-            specific time ranges or stems across turns, and mix live 7-channel studio sessions.
+            specific time ranges or stems across turns, mix live 7-channel studio sessions, and
+            export MIDI chord progressions &amp; drum loops to external DAWs.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportProject}
-          className="px-4 py-2.5 text-xs font-semibold bg-[#1B1F29] border border-[#2C3242] text-[#F4F3EE] hover:border-[#F2B705]/60 rounded-lg flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-4 h-4 text-[#F2B705]" />
-          Export Studio Project
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById('midi-pattern-exporter')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="px-4 py-2.5 text-xs font-semibold bg-[#F2B705] text-[#0A0B0E] hover:bg-[#e5ad04] rounded-lg flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <FileMusic className="w-4 h-4" />
+            Export MIDI (.mid)
+          </button>
+          <button
+            type="button"
+            onClick={handleExportProject}
+            className="px-4 py-2.5 text-xs font-semibold bg-[#1B1F29] border border-[#2C3242] text-[#F4F3EE] hover:border-[#F2B705]/60 rounded-lg flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#F2B705]" />
+            Export Studio Project
+          </button>
+        </div>
       </div>
 
       {/* Generation Controls & Parameters */}
@@ -310,7 +352,7 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
               <select
                 id="studio-genre"
                 value={genre}
-                onChange={(e) => setGenre(e.target.value)}
+                onChange={(e) => handleGenreChange(e.target.value)}
                 className="w-full px-3 py-2 bg-[#0A0B0E] border border-[#242834] rounded-lg text-xs text-[#F4F3EE] outline-none focus:border-[#F2B705]"
               >
                 {GENRES.map((g) => (
@@ -328,7 +370,7 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
               <select
                 id="studio-key"
                 value={musicalKey}
-                onChange={(e) => setMusicalKey(e.target.value)}
+                onChange={(e) => handleMusicalKeyChange(e.target.value)}
                 className="w-full px-3 py-2 bg-[#0A0B0E] border border-[#242834] rounded-lg text-xs text-[#F4F3EE] outline-none focus:border-[#F2B705]"
               >
                 {Object.keys(CHORD_PROGRESSIONS).map((k) => (
@@ -371,10 +413,20 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
           </div>
 
           <div className="p-3 bg-[#0A0B0E] border border-[#242834] rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[#9CA3AF]">Suggested Chord Progression ({musicalKey}):</span>
-            <span className="font-mono text-[#F2B705] font-medium">
-              {chords.join('  →  ')}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[#9CA3AF]">Chord Progression ({musicalKey}):</span>
+              <span className="font-mono text-[#F2B705] font-medium">
+                {chords.join('  →  ')}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleQuickExportChordsMidi}
+              className="px-2.5 py-1 text-[11px] font-medium bg-[#161922] border border-[#2C3242] text-[#F4F3EE] hover:border-[#F2B705]/60 rounded-md flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <Download className="w-3 h-3 text-[#F2B705]" />
+              Quick .mid
+            </button>
           </div>
 
           <div>
@@ -542,6 +594,19 @@ export function MusicStudioSection({ onSaveGeneratedTrack, userName }: MusicStud
           </div>
         </div>
       </div>
+
+      {/* MIDI Pattern & Loop Exporter */}
+      <MidiPatternExporter
+        genre={genre}
+        musicalKey={musicalKey}
+        bpm={bpm}
+        chords={customChords}
+        onChordsChange={setCustomChords}
+        drumLanes={drumLanes}
+        onDrumLanesChange={setDrumLanes}
+        activeStep={activeStep}
+        mixerPlaying={mixerPlaying}
+      />
 
       {/* Interactive 7-Track Multitrack Console */}
       <section className="bg-[#12141A] border border-[#242834] rounded-2xl p-6 space-y-5">

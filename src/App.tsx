@@ -22,6 +22,7 @@ import {
   Clapperboard,
   Disc3,
   Flame,
+  FolderKanban,
   Home,
   Image as ImageIcon,
   Layers,
@@ -40,10 +41,12 @@ import {
 } from 'lucide-react';
 import {
   auth,
+  clearWorkspaceAccessToken,
+  connectGoogleWorkspace,
   db,
+  getWorkspaceAccessToken,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
   signOutAccount,
   testFirestoreConnection,
 } from './firebase/client';
@@ -77,6 +80,7 @@ import { StudioAgentsSection } from './components/StudioAgentsSection';
 import { MusicStudioSection } from './components/MusicStudioSection';
 import { VisualAndWritersSection } from './components/VisualAndWritersSection';
 import { RightsAndBusinessSection } from './components/RightsAndBusinessSection';
+import { WorkspaceHubSection } from './components/WorkspaceHubSection';
 
 const ADAPTIVE_STORAGE_KEY = 'powerdev_adaptive_interests_v1';
 
@@ -137,6 +141,7 @@ const DEPARTMENT_GROUPS: Array<{
       { id: 'academy', label: 'Learning Academy', icon: Award },
       { id: 'events', label: 'Events & Bookings', icon: Calendar },
       { id: 'marketplace', label: 'Marketplace', icon: Briefcase },
+      { id: 'workspace', label: 'Google Workspace', icon: FolderKanban },
       { id: 'dashboard', label: 'Creator Dashboard', icon: Layers },
     ],
   },
@@ -152,6 +157,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [workspaceToken, setWorkspaceToken] = useState<string | null>(null);
+  const [workspaceAuthBusy, setWorkspaceAuthBusy] = useState(false);
+  const [workspaceAuthNotice, setWorkspaceAuthNotice] = useState('');
 
   const [tracks, setTracks] = useState<CatalogTrack[]>(SEED_TRACKS);
   const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>(SEED_DAILY_UPDATES);
@@ -208,6 +216,12 @@ export default function App() {
     void testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      if (firebaseUser) {
+        setWorkspaceToken(getWorkspaceAccessToken());
+      } else {
+        clearWorkspaceAccessToken();
+        setWorkspaceToken(null);
+      }
       setAuthReady(true);
     });
     return unsub;
@@ -325,42 +339,57 @@ export default function App() {
     };
   }, [authReady]);
 
-  const handleSignIn = async () => {
+  const syncUserProfile = async (signedUser: User) => {
+    const safeHandle = (signedUser.email?.split('@')[0] || 'creator')
+      .replace(/[^a-zA-Z0-9_.-]/g, '')
+      .slice(0, 32);
+    await setDoc(
+      doc(db, 'users', signedUser.uid),
+      {
+        userId: signedUser.uid,
+        displayName: (signedUser.displayName || 'Independent Creator').slice(0, 80),
+        handle: safeHandle || 'creator',
+        city: 'Soweto',
+        creatorRole: 'Artist',
+        bio: 'Independent South African creator on PowerDev Hub.',
+        isPublic: true,
+        verified: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+    await setDoc(
+      doc(db, 'users', signedUser.uid, 'private', 'account'),
+      {
+        userId: signedUser.uid,
+        email: signedUser.email || 'unknown@example.com',
+        membershipTier: 'free',
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  };
+
+  const handleSignIn = async (forceConsent = false) => {
     setAuthError('');
+    setWorkspaceAuthNotice('');
+    setWorkspaceAuthBusy(true);
     try {
-      const signedUser = await signInWithGoogle();
-      // Sync non-PII public profile + isolated PII private account
-      const safeHandle = (signedUser.email?.split('@')[0] || 'creator')
-        .replace(/[^a-zA-Z0-9_.-]/g, '')
-        .slice(0, 32);
-      await setDoc(
-        doc(db, 'users', signedUser.uid),
-        {
-          userId: signedUser.uid,
-          displayName: (signedUser.displayName || 'Independent Creator').slice(0, 80),
-          handle: safeHandle || 'creator',
-          city: 'Soweto',
-          creatorRole: 'Artist',
-          bio: 'Independent South African creator on PowerDev Hub.',
-          isPublic: true,
-          verified: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-      await setDoc(
-        doc(db, 'users', signedUser.uid, 'private', 'account'),
-        {
-          userId: signedUser.uid,
-          email: signedUser.email || 'unknown@example.com',
-          membershipTier: 'free',
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      const { user: signedUser, accessToken } = await connectGoogleWorkspace(forceConsent);
+      setWorkspaceToken(accessToken);
+      if (!accessToken) {
+        setWorkspaceAuthNotice(
+          'Signed in, but Google did not return a Workspace access token. Please allow pop-ups and try again.',
+        );
+      }
+      await syncUserProfile(signedUser);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      const message = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      setAuthError(message);
+      setWorkspaceAuthNotice('Sign-in was cancelled or blocked. Please allow pop-ups and try again.');
+    } finally {
+      setWorkspaceAuthBusy(false);
     }
   };
 
@@ -750,7 +779,11 @@ export default function App() {
           {user ? (
             <button
               type="button"
-              onClick={() => void signOutAccount()}
+              onClick={() => {
+                clearWorkspaceAccessToken();
+                setWorkspaceToken(null);
+                void signOutAccount();
+              }}
               className="px-3.5 py-2 text-xs font-medium bg-[#161922] border border-[#242834] text-[#F4F3EE] hover:border-[#F2B705]/60 rounded-lg flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="max-w-[120px] truncate">{user.displayName || 'Creator'}</span>
@@ -911,6 +944,20 @@ export default function App() {
             activeDept === 'graphics-studio' ||
             activeDept === 'writers-room') && (
             <VisualAndWritersSection mode={activeDept} />
+          )}
+
+          {activeDept === 'workspace' && (
+            <WorkspaceHubSection
+              user={user}
+              accessToken={workspaceToken}
+              isAuthBusy={workspaceAuthBusy}
+              authNotice={workspaceAuthNotice}
+              onConnectGoogle={handleSignIn}
+              onTokenExpired={() => {
+                clearWorkspaceAccessToken();
+                setWorkspaceToken(null);
+              }}
+            />
           )}
 
           {(activeDept === 'community' ||
